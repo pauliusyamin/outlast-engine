@@ -63,3 +63,7 @@ Current practice uses the same shock draw without venture protections. It is a g
 ### Development checks
 
 Node 24 runs the examples and tests without dependencies. For strict static checks, install the locked development dependencies with `npm ci --ignore-scripts`, then run `npm run typecheck` and `npm test`. The GitHub Actions workflow also runs the example.
+
+## Facilitated workshop
+
+[Run the 90-minute pilot](pilot/README.md) with one to six teams, a shared screen, downloadable recovery files and a printable action plan. Build the standalone browser file with `npm ci --ignore-scripts` and `npm run build`. The output is `dist/Outlast.html`.

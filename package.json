@@ -4,11 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test --test-isolation=none engine.test.ts audit.test.ts",
-    "typecheck": "tsc --noEmit"
+    "test": "node --test --test-isolation=none engine.test.ts audit.test.ts pilot/session.test.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "node pilot/build.mjs"
   },
   "devDependencies": {
     "@types/node": "24.19.5",
+    "esbuild": "0.25.12",
     "typescript": "5.9.3"
   }
 }
