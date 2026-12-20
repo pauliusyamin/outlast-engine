@@ -4,6 +4,7 @@
  * reviewer can reproduce any run.
  */
 import {
+  STAGES,
   BASE_MONTHLY_COST,
   CAPACITY_UNIT_COST,
   COMPANY_BY_ID,
@@ -23,6 +24,7 @@ import {
   type StageResult,
   type Team,
 } from "./model.ts";
+import { strings, validateDesign } from "./validation.ts";
 
 /** Operational parts that decide whether orders go out. Demand and finance hit money, not output. */
 const OPERATIONAL: Dim[] = ["workforce", "logistics", "energy", "digital", "inputs", "skills"];
@@ -146,18 +148,20 @@ const PRIORITY_ACCESS: Record<Design["priority"], number> = {
   "first-come": -0.1,
 };
 
-export type Carry = { cash: number; debt: number; clients: number };
+export type Carry = { receivables?: number; cash: number; debt: number; clients: number };
 
 /** An ordinary quarter: does the venture pay its way before any crisis? */
 export function runBaseline(design: Design, designVersion = 0): StageResult {
+  validateDesign(design);
+  if (!Number.isSafeInteger(designVersion) || designVersion < 0) throw new Error("Invalid design version");
   const months = 3;
   const clients = round(design.targetClients * adoption(design));
   const coverage = clients === 0 ? 1 : clamp(design.capacity / clients);
   const revenue = round(clients * design.price * months * (0.7 + 0.3 * coverage));
-  const publicIncome = publicSupport(design, undefined) * months;
+  const publicIncome = round(publicSupport(design, undefined) * months);
   const costs = round(monthlyRunningCost(design) * months);
   const cashStart = START_CAPITAL - setupCost(design);
-  const { cash, debt } = settle(cashStart + revenue + publicIncome - costs, 0, 0);
+  const settlement = settle(cashStart + revenue + publicIncome - costs, 0, 0);
   const zero = Object.fromEntries(DIMENSIONS.map((d) => [d, 0])) as Record<Dim, number>;
   const notes: string[] = [];
   if (adoption(design) < 0.5)
@@ -177,15 +181,17 @@ export function runBaseline(design: Design, designVersion = 0): StageResult {
     designVersion,
     clientsStart: clients,
     clientsEnd: clients,
-    revenue: revenue + round(publicIncome),
+    revenue: revenue + publicIncome,
+    collections: revenue + publicIncome,
+    decisionCash: 0,
+    receivables: 0,
     costs,
     cashStart,
-    cashEnd: cash,
-    debt,
-    fillRate: coverage,
+    ...settlement,
+    fillRate: clients ? coverage : null,
     currentPracticeFillRate: 1,
     workerProtection: workerScore(design, zero, {}),
-    foodAccess: clamp(coverage + PRIORITY_ACCESS[design.priority] / 2),
+    foodAccess: clients ? clamp(coverage + PRIORITY_ACCESS[design.priority] / 2) : null,
     unfilledOrders: round(clients * (1 - coverage) * months * ORDERS_PER_CLIENT_MONTH),
     exposures: zero,
     commonMode: [],
@@ -215,9 +221,12 @@ function publicSupport(design: Design, crisis: Crisis | undefined) {
 }
 
 function settle(cash: number, debt: number, financeShock: number) {
-  if (cash >= 0) return { cash: round(cash), debt: round(debt) };
-  // An emergency loan covers the gap; borrowing in a crisis costs more.
-  return { cash: 0, debt: round(debt + -cash * (1.1 + 0.2 * financeShock)) };
+  const loanPrincipal = Math.max(0, -cash);
+  const borrowingCost = round(loanPrincipal * (0.1 + 0.2 * financeShock));
+  const closingDebt = debt + loanPrincipal + borrowingCost;
+  if (!Number.isSafeInteger(cash) || !Number.isSafeInteger(closingDebt))
+    throw new Error("Balance exceeds the supported range");
+  return { cashEnd: cash + loanPrincipal, debt: closingDebt, loanPrincipal, borrowingCost };
 }
 
 export function runCrisis(
@@ -229,16 +238,20 @@ export function runCrisis(
   newSetupCost = 0,
   designVersion = 0,
 ): StageResult {
-  const option =
-    crisis.decision.options.find((o) => o.id === decisionId) ?? crisis.decision.options[0];
-  const effect: Effect = option?.effect ?? {};
+  validateDesign(design);
+  const outstanding = carry.receivables ?? 0;
+  if (![carry.cash, carry.debt, carry.clients, outstanding, newSetupCost, designVersion]
+      .every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error("Invalid carry or version");
+  const option = crisis.decision.options.find(o => o.id === decisionId);
+  if (!option) throw new Error("Unknown decision for this crisis");
+  const effect = option.effect;
   const jitter = rng(`${seed}:${crisis.id}`);
   const { exposures: exp, commonMode } = exposures(design, crisis, jitter);
   const months = crisis.months;
 
   const coverage =
     carry.clients === 0 ? 1 : clamp(design.capacity / (carry.clients * crisis.surge));
-  const fillRate = clamp(continuity(exp) * coverage + (effect.continuity ?? 0));
+  const fillRate = coverage * clamp(continuity(exp) + (effect.continuity ?? 0));
   const practice = exposures(null, crisis, rng(`${seed}:${crisis.id}`));
   const currentPracticeFillRate = continuity(practice.exposures);
 
@@ -248,20 +261,21 @@ export function runCrisis(
   // Subscriptions keep most revenue; unfilled orders are refunded in part.
   const revenueFactor = crisis.revenue * (1 - 0.5 * exp.demand) * (0.7 + 0.3 * fillRate);
   // Extra help delivered above the ordinary level is billed at half the monthly price.
-  const surgeFees =
-    Math.max(0, crisis.surge - 1) * Math.min(fillRate, coverage) * avgClients * design.price * 0.5;
-  const revenue = round(
-    (avgClients * design.price * revenueFactor + surgeFees + publicSupport(design, crisis)) *
-      months,
-  );
+  const price = design.price * (effect.priceFactor ?? 1);
+  const extra = Math.max(0, crisis.surge * fillRate - 1);
+  const monthlyFees = avgClients * price * (revenueFactor + extra * 0.5);
+  const surcharge = avgClients * (effect.surchargePerClient ?? 0);
+  const revenue = round((monthlyFees + publicSupport(design, crisis)) * months + surcharge);
   const costs = round(
     (monthlyRunningCost(design) * crisis.costs + (effect.monthlyCost ?? 0)) * months,
   );
-  const latePayments = round(revenue * 0.4 * exp.finance);
+  const latePayments = round(revenue * 0.4 * exp.finance * (effect.lateFactor ?? 1));
+  const collections = revenue - latePayments + outstanding;
+  const decisionCash = effect.cash ?? 0;
 
   const cashStart = carry.cash - newSetupCost;
-  const { cash, debt } = settle(
-    cashStart + revenue - costs - latePayments + (effect.cash ?? 0),
+  const settlement = settle(
+    cashStart + collections - costs + decisionCash,
     carry.debt,
     crisis.shocks.finance ?? 0,
   );
@@ -278,36 +292,39 @@ export function runCrisis(
     );
   if (latePayments > 0)
     notes.push(
-      `€${latePayments.toLocaleString("en")} of revenue arrived late and was not in the bank by the end of the quarter.`,
+      `€${latePayments.toLocaleString("en")} of revenue remains outstanding until next quarter.`,
     );
-  if (debt > carry.debt) notes.push("You ran out of cash and needed an emergency loan.");
-  if (fillRate > currentPracticeFillRate + 0.1)
+  if (settlement.loanPrincipal > 0) notes.push("You ran out of cash and needed an emergency loan.");
+  if (!carry.clients) notes.push("No client demand. Delivery and access are unscored.");
+  else if (fillRate > currentPracticeFillRate + 0.1)
     notes.push(
-      `Your venture filled ${Math.round((fillRate - currentPracticeFillRate) * 100)} percentage points more orders than the companies would have managed on their own.`,
+      `Your venture filled ${Math.round((fillRate - currentPracticeFillRate) * 100)} percentage points more orders than the generic current-practice benchmark.`,
     );
-  if (fillRate < currentPracticeFillRate)
-    notes.push("Your venture did worse than the companies' current practice in this crisis.");
+  else if (fillRate < currentPracticeFillRate)
+    notes.push("Your venture did worse than the generic current-practice benchmark in this crisis.");
 
   return {
     stage: crisis.id,
     designVersion,
-    decisionId: option?.id ?? decisionId,
+    decisionId: option.id,
     clientsStart: carry.clients,
     clientsEnd,
     revenue,
-    costs: costs + latePayments,
+    costs,
+    collections,
+    decisionCash,
+    receivables: latePayments,
     cashStart,
-    cashEnd: cash,
-    debt,
-    fillRate,
+    ...settlement,
+    fillRate: carry.clients ? fillRate : null,
     currentPracticeFillRate,
     workerProtection: workerScore(design, exp, effect),
-    foodAccess: clamp(
+    foodAccess: carry.clients ? clamp(
       fillRate +
         PRIORITY_ACCESS[design.priority] +
         (design.model === "partnership" ? 0.05 : 0) +
         (effect.access ?? 0),
-    ),
+    ) : null,
     unfilledOrders: round(
       carry.clients * crisis.surge * (1 - fillRate) * months * ORDERS_PER_CLIENT_MONTH,
     ),
@@ -327,6 +344,8 @@ export function regainClients(design: Design, clientsEnd: number) {
 
 /** Setup cost of building blocks added since the previous design version. */
 export function addedSetupCost(prev: Design, next: Design) {
+  validateDesign(prev);
+  validateDesign(next);
   return next.levers
     .filter((id) => !prev.levers.includes(id))
     .reduce((s, id) => s + (LEVER_BY_ID[id]?.setupCost ?? 0), 0);
@@ -334,8 +353,17 @@ export function addedSetupCost(prev: Design, next: Design) {
 
 /** Next stage the team has to play, or null when all four crises are done. */
 export function nextStage(team: Team) {
-  const order = ["baseline", "pandemic", "war", "slowdown", "ai"] as const;
-  return order.find((s) => !team.results.some((r) => r.stage === s)) ?? null;
+  let version = 0;
+  for (const [i, r] of team.results.entries()) {
+    if (i >= STAGES.length || r.stage !== STAGES[i] ||
+        !Number.isInteger(r.designVersion) || r.designVersion < version ||
+        !team.designs[r.designVersion]) throw new Error("Invalid stage history");
+    version = r.designVersion;
+    if (r.stage === "baseline" ? r.decisionId !== undefined :
+        !CRISIS_BY_ID[r.stage].decision.options.some(o => o.id === r.decisionId))
+      throw new Error("Invalid decision history");
+  }
+  return STAGES[team.results.length] ?? null;
 }
 
 /** Plays the next crisis for a team with its current design, carrying cash and clients forward. */
@@ -343,17 +371,65 @@ export function playCrisis(team: Team, crisisId: Crisis["id"], decisionId: strin
   const design = currentDesign(team);
   const prev = lastResult(team);
   if (!prev) throw new Error("Play the ordinary quarter first");
-  const prevDesign = team.designs[prev.designVersion] ?? design;
+  if (nextStage(team) !== crisisId) throw new Error("Unexpected crisis");
+  const prevDesign = team.designs[prev.designVersion];
+  validateDesign(design);
   const clients = regainClients(design, prev.clientsEnd);
   return runCrisis(
     design,
     CRISIS_BY_ID[crisisId],
     decisionId,
-    { cash: prev.cashEnd, debt: prev.debt, clients },
+    { cash: prev.cashEnd, debt: prev.debt, receivables: prev.receivables, clients },
     team.seed,
     addedSetupCost(prevDesign, design),
     team.designs.length - 1,
   );
+}
+
+// Compare parsed JSON without depending on the order of object keys.
+function sameResult(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" ||
+      Array.isArray(a) !== Array.isArray(b)) return false;
+  return Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([key, value]) => Object.hasOwn(b, key) &&
+      sameResult(value, (b as Record<string, unknown>)[key]));
+}
+
+/** Rebuild the recorded stages using only the designs, seed and decisions. */
+export function replay(team: Team): Team {
+  if (!team || (team.submittedAt !== undefined && typeof team.submittedAt !== "string") || !strings([team.id, team.name, team.members, team.seed, team.createdAt,
+      team.pitch, team.ask]) || !team.id.trim() ||
+      !Array.isArray(team.designs) || !team.designs.length ||
+      !Array.isArray(team.results) || !Array.isArray(team.revisions))
+    throw new Error("Invalid team");
+  team.designs.forEach(validateDesign);
+  const complete = nextStage(team) === null;
+  if (team.submittedAt !== undefined && team.results.some(r => !r.clientsStart))
+    throw new Error("Cannot submit a stage without demand");
+  if ((team.submittedAt !== undefined || complete) &&
+      (!complete || lastResult(team)?.designVersion !== team.designs.length - 1))
+    throw new Error("Incomplete submission or untested final design");
+  const versions = new Set<number>();
+  for (const rev of team.revisions) {
+    const after = team.results.findIndex(r => r.stage === rev.after);
+    if (!Number.isInteger(rev.version) || !team.designs[rev.version] || versions.has(rev.version) ||
+        after < 0 || rev.version <= team.results[after].designVersion ||
+        rev.version > (team.results[after + 1]?.designVersion ?? team.designs.length - 1) ||
+        !strings([rev.at, rev.reflection]) || !strings(rev.changes))
+      throw new Error("Invalid revision");
+    versions.add(rev.version);
+  }
+  const rebuilt: Team = { ...team, results: [] };
+  for (const r of team.results) {
+    const designs = team.designs.slice(0, r.designVersion + 1);
+    const expected = r.stage === "baseline"
+      ? runBaseline(team.designs[r.designVersion], r.designVersion)
+      : playCrisis({ ...rebuilt, designs }, r.stage, r.decisionId!);
+    if (!sameResult(expected, r)) throw new Error("Results differ from replay");
+    rebuilt.results.push(expected);
+  }
+  return rebuilt;
 }
 
 export type Scorecard = {
@@ -363,30 +439,41 @@ export type Scorecard = {
   practice: number;
   workers: number;
   access: number;
-  clientsKept: number;
+  clientBaseRatio: number;
   revisions: number;
-  learning: number;
+  revisionGain: number | null;
 };
 
 /** Summary numbers the jury sees next to each proposal. */
-export function scorecard(team: Team): Scorecard | null {
-  const base = team.results.find((r) => r.stage === "baseline");
-  const crises = team.results.filter((r) => r.stage !== "baseline");
-  if (!base || crises.length === 0) return null;
+export function scorecard(input: Team): Scorecard | null {
+  const team = replay(input);
+  if (nextStage(team) !== null || team.results.some(r => r.fillRate === null || r.foodAccess === null))
+    return null;
+  const base = team.results[0];
+  const crises = team.results.slice(1);
   const avg = (f: (r: StageResult) => number) =>
     crises.reduce((s, r) => s + f(r), 0) / crises.length;
-  const last = lastResult(team) ?? base;
-  const gains = crises.map((r) => r.fillRate - r.currentPracticeFillRate);
+  const last = lastResult(team)!;
+  // Isolate operational changes by holding the revised stage's demand and shocks fixed.
+  const gains: number[] = [];
+  crises.forEach((r, i) => {
+    const prev = team.results[i];
+    if (prev.designVersion === r.designVersion) return;
+    const comparison = runCrisis(team.designs[prev.designVersion], CRISIS_BY_ID[r.stage as Crisis["id"]],
+      r.decisionId!, { cash: prev.cashEnd, debt: prev.debt, clients: r.clientsStart,
+        receivables: prev.receivables }, team.seed);
+    gains.push(r.fillRate! - comparison.fillRate!);
+  });
   return {
     monthlyMargin: round((base.revenue - base.costs) / 3),
     netCash: last.cashEnd - last.debt,
-    resilience: avg((r) => r.fillRate),
-    practice: avg((r) => r.currentPracticeFillRate),
-    workers: avg((r) => r.workerProtection),
-    access: avg((r) => r.foodAccess),
-    clientsKept: base.clientsStart === 0 ? 0 : last.clientsEnd / base.clientsStart,
-    revisions: team.revisions.filter((r) => r.reflection.trim().length >= 20).length,
-    // Improvement over current practice from the first to the last crisis played.
-    learning: gains.length > 1 ? (gains[gains.length - 1] ?? 0) - (gains[0] ?? 0) : 0,
+    resilience: avg(r => r.fillRate!),
+    practice: avg(r => r.currentPracticeFillRate),
+    workers: avg(r => r.workerProtection),
+    access: avg(r => r.foodAccess!),
+    clientBaseRatio: last.clientsEnd / base.clientsStart,
+    revisions: team.revisions.filter(r => r.reflection.trim().length >= 20 &&
+      crises.some(stage => stage.designVersion === r.version)).length,
+    revisionGain: gains.length ? gains.reduce((a, b) => a + b, 0) / gains.length : null,
   };
 }
