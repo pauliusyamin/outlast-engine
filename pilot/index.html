@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Outlast · Food resilience workshop</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#143e37;--rule:#d7dfd5;--paper:#f6f5ee;--leaf:#ceec85;--muted:#526c62}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.5 system-ui,sans-serif}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header,main,footer{max-width:1180px;width:92%;margin:auto}
+header{padding:22px 0}
+.brand{font:bold 30px Georgia;letter-spacing:-1.6px}
+.brand:before{content:"";display:inline-block;width:25px;height:25px;background:repeating-radial-gradient(circle at 0% 100%,var(--ink) 0 3px,transparent 4px 6px);border-radius:0 100% 0 0;margin-right:8px}
+small,.tag{font:700 12px/1.5 system-ui;letter-spacing:1.6px;text-transform:uppercase}
+.hero{background:var(--ink);color:white;position:relative;overflow:hidden;padding:38px 4%;border-radius:20px;isolation:isolate}
+.hero small{color:var(--leaf)}
+.hero p{max-width:59ch;margin:12px 0 0;color:#e3ecda}
+.hero svg{width:40%;position:absolute;bottom:0;right:0;z-index:-1}
+.hero.intro>*:not(svg){max-width:57%}
+h1,h2,h3{font:normal clamp(36px,5vw,68px)/1.05 Georgia;margin:12px 0;letter-spacing:-.04em;text-wrap:balance}
+h2{font-size:34px;margin:26px 0 16px} h3{font-size:26px}
+p{margin:8px 0 14px} .sub,footer{color:var(--muted);font-size:14px}
+section,article,.strip{border:1px solid var(--rule);background:#fffefa;border-radius:16px;padding:22px;margin:14px 0;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:16px}
+.grid article{margin:0}
+label{display:block;font-weight:600;font-size:14px;flex:1;min-width:100px}
+input,select,textarea,button,.button{font:inherit;color:inherit;border:1px solid #acbdb1;border-radius:9px;padding:11px 13px;background:white}
+input,select,textarea{display:block;width:100%;margin:5px 0 12px;font-size:16px;font-weight:400;min-width:0}
+textarea{resize:vertical}
+button,.button{cursor:pointer;background:var(--ink);color:white;font-weight:600;border-color:transparent;display:inline-block;flex:none}
+button:hover,.button:hover{filter:brightness(1.2)}
+.alt{background:transparent;color:var(--ink);border-color:#a6b9ad;font-size:14px}
+:focus-visible{outline:3px solid #d7803c;outline-offset:3px}
+.strip{background:#e5efda;border:none}
+.tag{background:var(--leaf);border-radius:30px;padding:5px 12px;display:inline-block}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin:16px 0}
+.metrics b{display:block;font:normal 27px Georgia;letter-spacing:-1px}
+summary{cursor:pointer;font-weight:bold}
+blockquote{border-left:4px solid #aec954;margin:14px 0;padding-left:14px;white-space:pre-wrap}
+footer{padding:26px 0 48px;border-top:1px solid var(--rule);margin-top:32px}
+#alert:empty{display:none} #alert{padding:14px;background:#ffe0cc;border-radius:12px;margin-bottom:12px;color:#752705}
+#timer{font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:8px 6px;text-align:right;border-bottom:1px solid var(--rule)}td:first-child,th:first-child{text-align:left}
+.scroll{overflow:auto}
+@media(max-width:760px){.hero.intro>*:not(svg){max-width:none}.hero.intro{padding-bottom:115px}.hero svg{width:230px}.hero{padding:24px}.row>*{min-width:0}section,article{padding:16px}header{gap:8px}#tools{gap:6px}.alt{padding:8px}}
+@media print{body{background:white;color:black;font-size:11pt}header,main,footer{width:100%}.hero{background:white;color:black;padding:0}.hero p,.hero small{color:black}button,#tools,.hide,details,#alert{display:none!important}.grid{display:block}article,.grid article,section{break-inside:avoid;padding:12px;margin:10px 0}.scroll{overflow:visible}h1{font-size:34px}h2{font-size:25px}h3{font-size:20px}.metrics b{font-size:20px}table{font-size:10pt}footer{display:none}.record{break-before:page;break-inside:auto;margin:0;font:10pt/1.26 system-ui}.decision{break-inside:avoid}.record .sub{font-size:9pt}.record p,.record blockquote{margin:5px 0}.record h3{margin:6px 0}.decision{margin-top:14px}}
+</style>
+<header><div class="brand">Outlast</div><div class="row" id="tools"></div></header>
+<main><div role="alert" id="alert"></div><div id="view"></div></main>
+<footer><span>Outlast Project · Facilitated pilot</span><span>Illustrative scenarios only · No data sent online</span></footer>
+<template id="farm">
+<svg viewBox="0 0 480 270" aria-hidden="true">
+<defs><clipPath id="crop"><path d="M0 270Q250 65 500 174V270Z"/></clipPath></defs>
+<circle fill="#ffb571" cx="297" cy="118" r="95"/>
+<path fill="#558e71" d="M28 247Q160 65 330 155Q390 100 480 86V270H0Z"/>
+<path fill="#efebd8" d="M165 160V98L202 66L239 98V160ZM252 151V65Q270 42 288 65V160Z"/>
+<path stroke="#143e37" stroke-width="6" fill="none" d="M156 102L202 62L247 102M252 70H288M190 157V113H214V155"/>
+<path fill="#94bc5b" d="M0 270Q250 65 500 174V270Z"/>
+<g clip-path="url(#crop)" stroke="#d7ed95" stroke-width="12" fill="none">
+<path d="M2 280Q160 117 480 160M55 280Q205 128 500 175M120 280Q260 137 500 190M195 280Q310 154 500 206M270 280Q365 178 500 220M350 280Q410 209 500 236"/></g>
+<path fill="#2c6c56" d="M480 270H60Q260 248 480 144Z"/>
+<path stroke="#143e37" stroke-width="6" d="M400 190V87M434 170V110"/>
+<g fill="#cde887"><ellipse cx="400" cy="93" rx="14" ry="47"/><ellipse cx="434" cy="116" rx="12" ry="35"/></g>
+</svg></template>
+<script>/* application */</script>
+</html>
