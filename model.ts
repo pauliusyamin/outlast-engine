@@ -6,7 +6,7 @@
  * from documented cases (see `crises[].references` and the /engine page).
  */
 
-export const ENGINE_VERSION = "engine-0.1.0";
+export const ENGINE_VERSION = "engine-0.2.0";
 
 /** The parts of a food business a crisis can hit. */
 export const DIMENSIONS = [
@@ -556,7 +556,7 @@ export const VENTURE_MODELS = [
   {
     id: "partnership",
     name: "A public–private partnership",
-    detail: "A public body co-funds standby capacity; you reserve part of it for public buyers.",
+    detail: "A public body co-funds standby capacity. Public buyers count toward your total clients.",
   },
 ] as const;
 export type VentureModel = (typeof VENTURE_MODELS)[number]["id"];
@@ -567,6 +567,9 @@ export type VentureModel = (typeof VENTURE_MODELS)[number]["id"];
 
 export type Effect = {
   cash?: number;
+  priceFactor?: number;
+  lateFactor?: number;
+  surchargePerClient?: number;
   monthlyCost?: number;
   continuity?: number;
   worker?: number;
@@ -689,8 +692,8 @@ export const CRISES: Crisis[] = [
         {
           id: "surcharge",
           label: "Add a temporary crisis surcharge for clients",
-          detail: "Protects your cash; some clients will resent it.",
-          effect: { cash: 6000, trust: -0.1 },
+          detail: "Charge €600 per average client for the quarter. Some clients will resent it.",
+          effect: { surchargePerClient: 600, trust: -0.1 },
         },
         {
           id: "pool-trucks",
@@ -741,8 +744,8 @@ export const CRISES: Crisis[] = [
         {
           id: "discount",
           label: "Give a discount to clients who pay on time",
-          detail: "Less revenue per client, but cash arrives and clients stay.",
-          effect: { cash: -4000, trust: 0.1 },
+          detail: "Cut fees by 10% and halve the share of late payments. More clients stay.",
+          effect: { priceFactor: 0.9, lateFactor: 0.5, trust: 0.1 },
         },
         {
           id: "layoffs",
@@ -803,7 +806,7 @@ export const CRISES: Crisis[] = [
           id: "match-price",
           label: "Match the price with your own AI scheduling",
           detail: "Keeps clients on price; workers lose hours and say.",
-          effect: { monthlyCost: -1000, worker: -0.2, trust: 0.03 },
+          effect: { priceFactor: 0.6, monthlyCost: -1000, worker: -0.2, trust: 0.03 },
         },
         {
           id: "trusted-local",
@@ -872,14 +875,20 @@ export type StageResult = {
   clientsEnd: number;
   revenue: number;
   costs: number;
+  /** Collections include the previous quarter’s outstanding balance. */
+  collections: number;
+  receivables: number;
+  decisionCash: number;
+  loanPrincipal: number;
+  borrowingCost: number;
   cashStart: number;
   cashEnd: number;
   debt: number;
-  fillRate: number;
-  /** What the chosen companies would manage with no venture at all. */
+  fillRate: number | null;
+  /** Generic no-venture benchmark under the same shocks. */
   currentPracticeFillRate: number;
   workerProtection: number;
-  foodAccess: number;
+  foodAccess: number | null;
   unfilledOrders: number;
   exposures: Record<Dim, number>;
   commonMode: { leverId: string; dependency: Dependency; loss: number }[];

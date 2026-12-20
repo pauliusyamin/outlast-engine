@@ -44,13 +44,13 @@ describe("simulation engine", () => {
 
   it("does better than current practice in a pandemic with staff protection and enough capacity", () => {
     const r = runCrisis(design({ levers: ["relief-pool", "cross-training", "sick-pay"] }), CRISIS_BY_ID.pandemic, "split-shifts", { cash: 50000, debt: 0, clients: 10 }, "s");
-    assert.ok(r.fillRate > r.currentPracticeFillRate);
+    assert.ok(r.fillRate !== null && r.fillRate > r.currentPracticeFillRate);
   });
 
   it("leaves orders unfilled when capacity cannot cover the surge", () => {
     const enough = runCrisis(design({ capacity: 40 }), CRISIS_BY_ID.pandemic, "split-shifts", { cash: 50000, debt: 0, clients: 12 }, "s");
     const short = runCrisis(design({ capacity: 6 }), CRISIS_BY_ID.pandemic, "split-shifts", { cash: 50000, debt: 0, clients: 12 }, "s");
-    assert.ok(short.fillRate < enough.fillRate);
+    assert.ok(short.fillRate !== null && enough.fillRate !== null && short.fillRate < enough.fillRate);
     assert.ok(short.unfilledOrders > enough.unfilledOrders);
   });
 

@@ -1,3 +1,4 @@
+import { replay } from "./engine.ts";
 import { ENGINE_VERSION, type Design, type Team } from "./model.ts";
 
 export const JURY_CRITERIA = [
@@ -65,28 +66,45 @@ export function proposalFile(team: Team): ProposalFile {
     kind: "foodshield-proposal",
     engine: ENGINE_VERSION,
     exportedAt: new Date().toISOString(),
-    team,
+    team: replay(team),
   };
 }
 
 /** Accepts a proposal file; returns an error message instead of throwing. */
 export function parseProposal(text: string): Team | string {
+  let data: Partial<ProposalFile>;
   try {
-    const data = JSON.parse(text) as Partial<ProposalFile>;
-    if (data.kind !== "foodshield-proposal" || !data.team?.id || !Array.isArray(data.team.results))
-      return "This is not an Outlast Project proposal file.";
-    return data.team as Team;
+    data = JSON.parse(text);
   } catch {
     return "The file could not be read as JSON.";
   }
+  if (data?.kind !== "foodshield-proposal" || !data.team ||
+      typeof data.exportedAt !== "string" || !Number.isFinite(Date.parse(data.exportedAt)))
+    return "This is not an Outlast Project proposal file.";
+  if (data.engine !== ENGINE_VERSION)
+    return "Incompatible engine version. Open the file with its original engine.";
+  try {
+    return replay(data.team);
+  } catch {
+    return "The team history is invalid or its results differ from replay.";
+  }
 }
 
-/** Mean of every juror's mean score for a team (1–5), or null when nobody has scored it. */
+/** One active ballot per juror and team. Resolve replacements before averaging. */
 export function juryAverage(jury: JuryScore[], teamId: string): number | null {
-  const mine = jury.filter((j) => j.teamId === teamId);
-  if (mine.length === 0) return null;
-  const perJuror = mine.map(
-    (j) => JURY_CRITERIA.reduce((s, c) => s + (j.scores[c.id] ?? 0), 0) / JURY_CRITERIA.length,
-  );
-  return perJuror.reduce((s, v) => s + v, 0) / perJuror.length;
+  const seen = new Set<string>();
+  let total = 0;
+  for (const ballot of jury) {
+    if (ballot.teamId !== teamId) continue;
+    const id = ballot.juror.trim();
+    if (!id || seen.has(id)) throw new Error("Missing or duplicate juror");
+    seen.add(id);
+    for (const { id } of JURY_CRITERIA) {
+      const value = ballot.scores?.[id];
+      if (!Number.isFinite(value) || value < 1 || value > 5)
+        throw new Error("Every criterion needs a score from 1 to 5");
+      total += value;
+    }
+  }
+  return seen.size ? total / (seen.size * JURY_CRITERIA.length) : null;
 }
